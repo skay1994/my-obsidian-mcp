@@ -28,6 +28,8 @@ Its server used the earlier decorator-based low-level SDK wiring.
 - Returns a direct path and encoded Obsidian URI for each created file.
 - Keeps non-Markdown files out of Markdown-only MCP listing and search.
 - Preserves Markdown whitespace and line endings when copying or moving sections.
++- `move_section` keeps a hidden `.bak` backup, reports its path, and leaves
++  deletion to the model after comparison.
 - Uses advisory file locks for cross-instance appends and no-replace creation for
   copy/split/trash destinations.
 - Anchors Linux/macOS filesystem operations to directory descriptors and

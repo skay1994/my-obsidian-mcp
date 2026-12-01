@@ -1318,6 +1318,16 @@ async def _copy_note(vault: Vault, args: dict[str, Any]) -> str:
     return f"Copied {source} → {destination}"
 
 
+def _section_backup_path(source: str) -> str:
+    source_path = Path(source.replace("\\", "/"))
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    token = secrets.token_hex(4)
+    stem = re.sub(r"[^A-Za-z0-9._-]", "_", source_path.stem)[:60] or "note"
+    name = f".{stem}.before-move-section-{stamp}-{token}.bak"
+    parent = source_path.parent.as_posix()
+    return name if parent == "." else f"{parent}/{name}"
+
+
 async def _copy_or_move_section(
     vault: Vault, args: dict[str, Any], *, remove_source: bool
 ) -> str:
@@ -1328,6 +1338,7 @@ async def _copy_or_move_section(
     section = section_offsets(content, heading)
     if not section:
         raise ToolFailure(f'Heading "{heading}" not found in {source}')
+    backup = None
     block = content[section["start"]:section["end"]]
     under_heading = str(args.get("under_heading") or "") or None
     if remove_source and vault.same_file(source, destination):
@@ -1354,15 +1365,32 @@ async def _copy_or_move_section(
             if updated and not updated.endswith(("\n", "\r")):
                 updated += preferred_newline(remaining)
             updated += block
+        backup = _section_backup_path(source)
+        await vault.create(backup, content.encode("utf-8"))
         await vault.write(source, updated)
-        return f'Moved section "{heading}" from {source} → {destination}'
+        return (
+            f'Moved section "{heading}" from {source} → {destination}'
+            f"\nBackup: {backup} (compare and delete with delete_note)"
+        )
 
+    if remove_source and under_heading:
+        destination_content = (
+            await vault.read_strict(destination) if vault.exists(destination) else ""
+        )
+        if section_offsets(destination_content, under_heading) is None:
+            raise ToolFailure(f'Heading "{under_heading}" not found in {destination}')
+    if remove_source:
+        backup = _section_backup_path(source)
+        await vault.create(backup, content.encode("utf-8"))
     await insert_into_note(vault, destination, block, under_heading)
     if remove_source:
         await vault.write(
             source, content[:section["start"]] + content[section["end"]:]
         )
-        return f'Moved section "{heading}" from {source} → {destination}'
+        return (
+            f'Moved section "{heading}" from {source} → {destination}'
+            f"\nBackup: {backup} (compare and delete with delete_note)"
+        )
     return f'Copied section "{heading}" from {source} → {destination}'
 
 
@@ -1547,7 +1575,7 @@ def _tool_specs() -> list[ToolSpec]:
         ToolSpec("copy_section", "Copy note section", "Copy a heading section into another note.",
                  _obj({"from": S, "heading": S, "to": S, "under_heading": S}, ["from", "heading", "to"]),
                  _copy_section, write=True, read_only=False),
-        ToolSpec("move_section", "Move note section", "Move a heading section into another note.",
+        ToolSpec("move_section", "Move note section", "Move a heading section into another note, keeping a hidden .bak backup of the original note and returning its path.",
                  _obj({"from": S, "heading": S, "to": S, "under_heading": S}, ["from", "heading", "to"]),
                  _move_section, write=True, read_only=False, destructive=True),
         ToolSpec("split_note", "Split note", "Split a Markdown note into files at the selected heading level.",

@@ -157,7 +157,7 @@ Arguments marked optional have server defaults.
 | `move_note` | `from`, `to` | Move or rename a Markdown note. |
 | `copy_note` | `from`, `to`, `overwrite?` | Copy a note without returning its body. |
 | `copy_section` | `from`, `heading`, `to`, `under_heading?` | Copy a section into another note. |
-| `move_section` | `from`, `heading`, `to`, `under_heading?` | Move a section into another note. |
+| `move_section` | `from`, `heading`, `to`, `under_heading?` | Move a section into another note; creates a hidden `.bak` backup and reports its path. |
 | `split_note` | `path`, `dest_folder?`, `level?` | Split a note into files at the selected heading level. |
 | `delete_note` | `path` | Move a note to `.trash`; requires both write flags. |
 
@@ -174,6 +174,12 @@ paths outside the vault, and the internal vault folders `.obsidian`, `.trash`,
 the vault, but are not added to Markdown-only MCP searches or listings. The
 result includes a URI of the form
 `obsidian://open?path=<URL-encoded-absolute-path>`.
+
+`move_section` first writes a hidden `.bak` copy of the source note and returns its
+path in the result. The backup is non-Markdown, so it stays out of Markdown
+listings and search. Use `read_note` to compare it with the result and
+`delete_note` to remove it when satisfied; the server never deletes it
+automatically.
 
 ## Development
 

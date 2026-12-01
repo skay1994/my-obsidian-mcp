@@ -1405,3 +1405,64 @@ def test_set_frontmatter_serializes_structured_values_as_yaml_json(tmp_path):
     content = note.read_text(encoding="utf-8")
     assert 'aliases: ["a", "b"]' in content
     assert "missing: null" in content
+
+
+def test_move_section_creates_reportable_backup_the_model_can_delete(tmp_path):
+    server = create_server(
+        str(tmp_path), allow_writes=True, allow_dangerous=True
+    )
+    note = tmp_path / "note.md"
+    original = "# Source\nsource body\n# Target\ntarget body\n"
+    note.write_text(original, encoding="utf-8")
+
+    response = call_text(
+        server,
+        "move_section",
+        {
+            "from": "note.md",
+            "heading": "Source",
+            "to": "note.md",
+            "under_heading": "Target",
+        },
+    )
+
+    backup_line = next(
+        line for line in response.splitlines() if line.startswith("Backup: ")
+    )
+    backup = backup_line.removeprefix("Backup: ").split(" (", 1)[0]
+    backup_path = tmp_path / backup
+    assert backup_path.suffix == ".bak"
+    assert backup_path.read_bytes() == original.encode("utf-8")
+    assert original in call_text(server, "read_note", {"path": backup})
+
+    deleted = call_text(server, "delete_note", {"path": backup})
+    assert "Trashed" in deleted
+    assert not backup_path.exists()
+
+    copy_response = call_text(
+        server,
+        "copy_section",
+        {"from": "note.md", "heading": "Target", "to": "copy.md"},
+    )
+    assert "Backup:" not in copy_response
+
+
+def test_failed_move_section_leaves_no_hidden_backup(tmp_path):
+    server = create_server(str(tmp_path), allow_writes=True)
+    (tmp_path / "source.md").write_text("# A\nalpha\n", encoding="utf-8")
+    (tmp_path / "target.md").write_text("# Top\ntop\n", encoding="utf-8")
+
+    result = call_tool(
+        server,
+        "move_section",
+        {
+            "from": "source.md",
+            "heading": "A",
+            "to": "target.md",
+            "under_heading": "Nope",
+        },
+    )
+
+    assert result.is_error is True
+    assert not list(tmp_path.glob("**/*.bak"))
+    assert (tmp_path / "source.md").read_text(encoding="utf-8") == "# A\nalpha\n"
